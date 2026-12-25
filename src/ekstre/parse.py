@@ -6,6 +6,7 @@ import re
 import unicodedata
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
+from math import isfinite
 
 _ASCII_FOLD = str.maketrans("çğıöşüâîû", "cgiosuaiu")
 
@@ -66,8 +67,9 @@ def parse_amount(value: object) -> Decimal | None:
     if isinstance(value, int):
         return Decimal(value)
     if isinstance(value, float):
-        # repr gives the shortest form that round-trips, so 0.1 stays 0.1.
-        return Decimal(repr(value))
+        # Excel shows 15 digits. The rest is binary noise a formula left behind:
+        # 0.1 + 0.2 is stored as 0.30000000000000004.
+        return Decimal(f"{value:.15g}") if isfinite(value) else None
 
     s = clean(value).translate(_MINUS)
     if not s:

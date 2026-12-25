@@ -133,3 +133,23 @@ def test_every_month_name():
     for month, name in enumerate(names, 1):
         assert parse_date(f"3 {name} 2026") == date(2026, month, 3)
         assert parse_date(f"3-{name[:3].upper()}-2026") == date(2026, month, 3)
+
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        (0.1 + 0.2, "0.3"),
+        (1079.1499999999999, "1079.15"),
+        (-0.07, "-0.07"),
+        (123456789012.35, "123456789012.35"),
+        ("1,250,000", "1250000"),
+        ("1.250.000", "1250000"),
+    ],
+)
+def test_numeric_cells_and_repeated_separators(raw, expected):
+    assert parse_amount(raw) == Decimal(expected)
+
+
+@pytest.mark.parametrize("raw", [float("nan"), float("inf")])
+def test_a_float_that_is_no_number(raw):
+    assert parse_amount(raw) is None

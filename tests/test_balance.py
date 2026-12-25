@@ -1,7 +1,9 @@
 """The bank's balance column is used to check what was read."""
 
+from datetime import date
 from decimal import Decimal
 
+import openpyxl
 import pytest
 
 from ekstre import read
@@ -70,3 +72,19 @@ def test_cli_warns_about_the_balance(tmp_path, capsys):
 def test_encodings(encoding):
     data = (HEADER + "\n".join(ROWS)).replace("₺", "").encode(encoding)
     assert len(read(data)) == 3
+
+
+def test_excel_rounding_noise_is_not_a_break(tmp_path):
+    book = openpyxl.Workbook()
+    book.active.append(["Tarih", "Açıklama", "Tutar", "Bakiye"])
+    balance = 1000.1
+    for day, amount in enumerate([-75.7, 250.35, -19.9] * 4, 1):
+        balance += amount  # what a formula leaves in the cell: 1079.1499999999999
+        book.active.append([date(2026, 12, day), "POS MARKET", amount, balance])
+    path = tmp_path / "noise.xlsx"
+    book.save(path)
+
+    statement = read(path)
+    assert len(statement) == 12
+    assert statement.balance_breaks() == []
+    assert all(t.balance == round(t.balance, 2) for t in statement)
