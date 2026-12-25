@@ -63,6 +63,10 @@ class Statement:
     """Which header in the file each field was read from."""
     skipped_rows: list[int] = field(default_factory=list)
     """Rows that hold an amount but a date ekstre could not read. Not in ``transactions``."""
+    sheet: int = 1
+    """1-based number of the sheet the table was found on."""
+    unread_sheets: list[int] = field(default_factory=list)
+    """Other sheets with transactions of their own: another month or account."""
 
     def __iter__(self) -> Iterator[Transaction]:
         return iter(self.transactions)
@@ -268,11 +272,32 @@ def _transactions(
     return found, opening, skipped
 
 
-def read(source: str | Path | bytes | BinaryIO) -> Statement:
+def read(source: str | Path | bytes | BinaryIO, sheet: int | None = None) -> Statement:
     """Read a bank statement export (.xlsx, .xls, HTML-as-.xls or .csv).
 
     The transaction table is found by its header names, so title rows, account
     details above the table and footer notes below it do not matter.
+
+    A workbook may hold a table on several sheets. The first one is returned and
+    the others are listed in ``unread_sheets``; pass ``sheet`` (1 is the first
+    sheet) or call :func:`read_all` to get them.
+    """
+    statements = read_all(source)
+    if sheet is None:
+        first = statements[0]
+        first.unread_sheets = [s.sheet for s in statements[1:] if s.transactions]
+        return first
+    for statement in statements:
+        if statement.sheet == sheet:
+            return statement
+    numbers = ", ".join(str(s.sheet) for s in statements)
+    raise StatementError(f"Sheet {sheet} has no transaction table. Sheets that do: {numbers}")
+
+
+def read_all(source: str | Path | bytes | BinaryIO) -> list[Statement]:
+    """Read every sheet that holds a transaction table, one statement per sheet.
+
+    They are kept apart because they may be different accounts or currencies.
     """
     if isinstance(source, bytes):
         data = source
@@ -286,7 +311,8 @@ def read(source: str | Path | bytes | BinaryIO) -> Statement:
     if not data.strip():
         raise StatementError("The file is empty.")
 
-    for sheet in read_sheets(data):
+    statements: list[Statement] = []
+    for number, sheet in enumerate(read_sheets(data), start=1):
         found = _find_header(sheet)
         if not found:
             continue
@@ -294,13 +320,18 @@ def read(source: str | Path | bytes | BinaryIO) -> Statement:
         transactions, opening, skipped = _transactions(sheet, header, mapping)
         preamble = " ".join(clean(c) for row in sheet[:header] for c in row if c is not None)
         header_row = sheet[header]
-        return Statement(
-            transactions=transactions,
-            account_iban=find_iban(preamble),
-            opening_balance=opening,
-            columns={name: clean(header_row[i]) for name, i in mapping.items()},
-            skipped_rows=skipped,
+        statements.append(
+            Statement(
+                transactions=transactions,
+                account_iban=find_iban(preamble),
+                opening_balance=opening,
+                columns={name: clean(header_row[i]) for name, i in mapping.items()},
+                skipped_rows=skipped,
+                sheet=number,
+            )
         )
+    if statements:
+        return statements
 
     raise StatementError(
         "No transaction table found. ekstre looks for a header row with a date "
