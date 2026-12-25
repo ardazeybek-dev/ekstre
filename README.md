@@ -65,13 +65,15 @@ ekstre statement.xlsx -f json            # JSON list
 ekstre statement.xlsx -f table           # readable table
 ekstre statement.xlsx --summary          # totals in / out / net, per type
 ekstre statement.xlsx -t pos -t atm      # only card spending and cash withdrawals
+ekstre statement.xlsx --sheet 2          # another month or account in the same workbook
 ```
 
 `python -m ekstre` works too. The exit code is 1 when the file cannot be read,
 with the reason on stderr.
 
-Two warnings go to stderr as well: rows left out because their date could not be
-read, and rows where the bank's own balance column does not agree with the amount.
+Three warnings go to stderr as well: rows left out because their date could not be
+read, rows where the bank's own balance column does not agree with the amount, and
+other sheets of the workbook that hold transactions too.
 
 ## Library
 
@@ -91,6 +93,8 @@ statement.summary()       # dict, money as strings
 
 statement.balance_breaks()   # transactions the balance column disagrees with, ideally []
 statement.skipped_rows       # rows with an amount but an unreadable date, ideally []
+statement.unread_sheets      # other sheets with transactions, e.g. [2, 3]
+ekstre.read_all("statement.xlsx")   # one Statement per sheet; they may be different accounts
 ```
 
 Money is `Decimal`, never `float`. Amounts are negative for money going out.

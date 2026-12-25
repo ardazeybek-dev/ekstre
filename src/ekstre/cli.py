@@ -107,6 +107,12 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="TYPE",
         help=f"keep only this type; repeatable. One of: {', '.join(TYPES)}",
     )
+    parser.add_argument(
+        "--sheet",
+        type=int,
+        metavar="N",
+        help="read this sheet of the workbook (default: the first one with transactions)",
+    )
     parser.add_argument("-V", "--version", action="version", version=f"ekstre {__version__}")
     return parser
 
@@ -114,11 +120,18 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        statement = read(args.file)
+        statement = read(args.file, args.sheet)
     except StatementError as error:
         print(f"ekstre: {error}", file=sys.stderr)
         return 1
 
+    if statement.unread_sheets:
+        others = ", ".join(map(str, statement.unread_sheets))
+        print(
+            f"ekstre: warning: only sheet {statement.sheet} was read, "
+            f"there are transactions on sheet {others} too: use --sheet",
+            file=sys.stderr,
+        )
     if statement.skipped_rows:
         rows = ", ".join(map(str, statement.skipped_rows[:10]))
         print(f"ekstre: warning: unreadable date, rows left out: {rows}", file=sys.stderr)
