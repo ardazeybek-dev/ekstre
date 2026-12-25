@@ -119,6 +119,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"ekstre: {error}", file=sys.stderr)
         return 1
 
+    if statement.skipped_rows:
+        rows = ", ".join(map(str, statement.skipped_rows[:10]))
+        print(f"ekstre: warning: unreadable date, rows left out: {rows}", file=sys.stderr)
+    breaks = statement.balance_breaks()
+    if breaks:
+        rows = ", ".join(str(t.row) for t in breaks[:10])
+        print(
+            f"ekstre: warning: the balance column does not agree with the amount at row {rows}",
+            file=sys.stderr,
+        )
+
     items = [t for t in statement if not args.type or t.type in args.type]
     if args.type:
         statement = Statement(items, statement.account_iban, statement.opening_balance)

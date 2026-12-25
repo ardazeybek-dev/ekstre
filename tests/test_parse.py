@@ -69,3 +69,67 @@ def test_parse_date(raw, expected):
 @pytest.mark.parametrize("raw", [None, "", "Toplam", "31.02.2026", "Borç: 2.312,40", 45000])
 def test_parse_date_none(raw):
     assert parse_date(raw) is None
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("₺-75,50", "-75.50"),
+        ("TL -75,50", "-75.50"),
+        ("-₺75,50", "-75.50"),
+        ("(75,50) TL", "-75.50"),
+        ("75,50- TL", "-75.50"),
+        ("\u221275,50", "-75.50"),
+        ("\u201375,50", "-75.50"),
+        ("75,50 (B)", "-75.50"),
+        ("75,50 TL B", "-75.50"),
+        ("75,50 (A)", "75.50"),
+        ("75,50 A", "75.50"),
+        ("+75,50 TL", "75.50"),
+        ("₺75,50", "75.50"),
+        ("75,50 USD", "75.50"),
+        ("75,50 ALTIN B", "75.50"),
+    ],
+)
+def test_sign_next_to_the_currency_or_flag(raw, expected):
+    assert parse_amount(raw) == Decimal(expected)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "25 Aralık 2026",
+        "25 ARALIK 2026 14:30",
+        "25-Ara-2026",
+        "25.12.2026 - 14:30",
+        "2026-12-25T14:30:05.123",
+        "2026-12-25T14:30:05",
+    ],
+)
+def test_other_date_layouts(raw):
+    assert parse_date(raw) == date(2026, 12, 25)
+
+
+@pytest.mark.parametrize("raw", ["25 Foo 2026", "Toplam 3 2026", "31 Şubat 2026", "Mayıs 2026"])
+def test_not_dates(raw):
+    assert parse_date(raw) is None
+
+
+def test_every_month_name():
+    names = [
+        "Ocak",
+        "Şubat",
+        "Mart",
+        "Nisan",
+        "Mayıs",
+        "Haziran",
+        "Temmuz",
+        "Ağustos",
+        "Eylül",
+        "Ekim",
+        "Kasım",
+        "Aralık",
+    ]
+    for month, name in enumerate(names, 1):
+        assert parse_date(f"3 {name} 2026") == date(2026, month, 3)
+        assert parse_date(f"3-{name[:3].upper()}-2026") == date(2026, month, 3)

@@ -61,6 +61,8 @@ class Statement:
     opening_balance: Decimal | None = None
     columns: dict[str, str] = field(default_factory=dict)
     """Which header in the file each field was read from."""
+    skipped_rows: list[int] = field(default_factory=list)
+    """Rows that hold an amount but a date ekstre could not read. Not in ``transactions``."""
 
     def __iter__(self) -> Iterator[Transaction]:
         return iter(self.transactions)
@@ -75,6 +77,31 @@ class Statement:
     @property
     def total_out(self) -> Decimal:
         return sum((t.amount for t in self.transactions if t.amount < 0), Decimal(0))
+
+    def balance_breaks(self) -> list[Transaction]:
+        """Transactions whose amount does not explain the change in the balance column.
+
+        The balance is printed by the bank, so it checks the amounts ekstre read:
+        a wrong sign or a missing row shows up here. The file may run oldest or
+        newest first. Empty when everything agrees or there is no balance column.
+        """
+
+        def breaks(rows: list[Transaction], previous: Decimal | None) -> list[Transaction]:
+            found = []
+            for t in rows:
+                if None not in (previous, t.balance) and previous + t.amount != t.balance:
+                    found.append(t)
+                previous = t.balance
+            return found
+
+        rows = self.transactions
+        if not rows:
+            return []
+        oldest_first = breaks(rows, self.opening_balance)
+        newest_first = breaks(rows[::-1], self.opening_balance)[::-1]
+        if rows[0].date != rows[-1].date:
+            return oldest_first if rows[0].date < rows[-1].date else newest_first
+        return min(oldest_first, newest_first, key=len)  # one day: the dates cannot tell
 
     def summary(self) -> dict[str, object]:
         """Totals overall and per transaction type, with money as strings."""
@@ -203,14 +230,20 @@ def _amount(row: Row, mapping: dict[str, int]) -> Decimal | None:
 
 def _transactions(
     sheet: Sheet, header: int, mapping: dict[str, int]
-) -> tuple[list[Transaction], Decimal | None]:
+) -> tuple[list[Transaction], Decimal | None, list[int]]:
     found: list[Transaction] = []
+    skipped: list[int] = []
     opening: Decimal | None = None
     for index in range(header + 1, len(sheet)):
         row = sheet[index]
         when = parse_date(_cell(row, mapping, "date"))
         if when is None:
-            continue  # totals, footers, page breaks and blank lines have no date
+            # Totals, footers, page breaks and blank lines have no date. A date
+            # that is there but unreadable is reported instead of lost silently.
+            has_date = any(ch.isdigit() for ch in clean(_cell(row, mapping, "date")))
+            if has_date and _amount(row, mapping) is not None:
+                skipped.append(index + 1)
+            continue
         description = clean(_cell(row, mapping, "description"))
         balance = parse_amount(_cell(row, mapping, "balance"))
         amount = _amount(row, mapping)
@@ -232,7 +265,7 @@ def _transactions(
                 row=index + 1,
             )
         )
-    return found, opening
+    return found, opening, skipped
 
 
 def read(source: str | Path | bytes | BinaryIO) -> Statement:
@@ -258,7 +291,7 @@ def read(source: str | Path | bytes | BinaryIO) -> Statement:
         if not found:
             continue
         header, mapping = found
-        transactions, opening = _transactions(sheet, header, mapping)
+        transactions, opening, skipped = _transactions(sheet, header, mapping)
         preamble = " ".join(clean(c) for row in sheet[:header] for c in row if c is not None)
         header_row = sheet[header]
         return Statement(
@@ -266,6 +299,7 @@ def read(source: str | Path | bytes | BinaryIO) -> Statement:
             account_iban=find_iban(preamble),
             opening_balance=opening,
             columns={name: clean(header_row[i]) for name, i in mapping.items()},
+            skipped_rows=skipped,
         )
 
     raise StatementError(

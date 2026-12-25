@@ -34,6 +34,10 @@ def clean(value: object) -> str:
 
 
 _NOT_NUMBER = re.compile(r"[^\d,.]")
+_NOT_SIGNED = re.compile(r"[^\d,.()-]")
+_MINUS = str.maketrans("\u2212\u2013\u2012\ufe63\uff0d", "-----")
+# "75,50 (B)" or "75,50 A": borç (money out) / alacak (money in) after the number.
+_FLAG = re.compile(r"\d[^\dA-Za-z]*(?:TL|TRY)?[ (]*\b([BA])\)?$", re.IGNORECASE)
 
 
 def parse_amount(value: object) -> Decimal | None:
@@ -47,6 +51,10 @@ def parse_amount(value: object) -> Decimal | None:
     Decimal('-75.50')
     >>> parse_amount("1.250,00-")
     Decimal('-1250.00')
+    >>> parse_amount("₺-75,50")
+    Decimal('-75.50')
+    >>> parse_amount("75,50 (B)")
+    Decimal('-75.50')
 
     Numbers that are already numeric (Excel cells) are used as they are.
     Returns ``None`` when the value holds no number.
@@ -61,10 +69,20 @@ def parse_amount(value: object) -> Decimal | None:
         # repr gives the shortest form that round-trips, so 0.1 stays 0.1.
         return Decimal(repr(value))
 
-    s = clean(value)
+    s = clean(value).translate(_MINUS)
     if not s:
         return None
-    negative = s.startswith("-") or s.endswith("-") or (s.startswith("(") and s.endswith(")"))
+    flag = _FLAG.search(s)
+    if flag:
+        s = s[: flag.start(1)].rstrip(" (")
+    # The sign may sit inside the currency: "₺-75,50", "(75,50) TL".
+    signed = _NOT_SIGNED.sub("", s)
+    negative = (
+        signed.startswith("-")
+        or signed.endswith("-")
+        or (signed.startswith("(") and signed.endswith(")"))
+        or (flag is not None and flag.group(1) in "Bb")
+    )
     s = _NOT_NUMBER.sub("", s)
     if not s or not any(ch.isdigit() for ch in s):
         return None
@@ -93,15 +111,38 @@ def parse_amount(value: object) -> Decimal | None:
 
 _DATE_RE = re.compile(
     r"^(?:(\d{1,2})[./-](\d{1,2})[./-](\d{2}|\d{4})|(\d{4})-(\d{1,2})-(\d{1,2}))"
-    r"(?:[ T]+\d{1,2}[:.]\d{2}(?:[:.]\d{2})?)?$"
+    r"(?:[ T]+(?:- ?)?\d{1,2}[:.]\d{2}(?:[:.]\d{2}(?:\.\d+)?)?)?$"
 )
+_MONTH_NAMES = [
+    "ocak",
+    "subat",
+    "mart",
+    "nisan",
+    "mayis",
+    "haziran",
+    "temmuz",
+    "agustos",
+    "eylul",
+    "ekim",
+    "kasim",
+    "aralik",
+]
+_MONTHS = {name: i for i, name in enumerate(_MONTH_NAMES, 1)}
+_MONTHS |= {name[:3]: i for name, i in _MONTHS.items()}
+_NAMED_MONTH = re.compile(r"^(\d{1,2})[ ./-]+([a-z]+)[ ./-]+(?=\d{4}\b)")
+
+
+def _number_month(match: re.Match[str]) -> str:
+    month = _MONTHS.get(match.group(2))
+    return f"{match.group(1)}.{month}." if month else match.group(0)
 
 
 def parse_date(value: object) -> date | None:
     """Turn a cell into a ``date``.
 
     Accepts ``date``/``datetime`` objects, ``dd.mm.yyyy`` (also with ``/`` or
-    ``-`` and an optional time), ``yyyy-mm-dd`` and two-digit years.
+    ``-`` and an optional time), ``25 Aralık 2026``, ``25-Ara-2026``,
+    ``yyyy-mm-dd`` and two-digit years.
     Returns ``None`` for anything else, which is how non-transaction rows
     (totals, footers, blank lines) are recognised.
     """
@@ -110,6 +151,8 @@ def parse_date(value: object) -> date | None:
     if isinstance(value, date):
         return value
     s = clean(value)
+    if any(ch.isalpha() for ch in s):
+        s = _NAMED_MONTH.sub(_number_month, fold(s)).replace("t", "T")
     m = _DATE_RE.match(s)
     if not m:
         return None

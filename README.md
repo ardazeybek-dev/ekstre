@@ -25,7 +25,7 @@ of a script:
 
 - the table starts on row 8, under the bank logo and account details, and is
   followed by totals and legal notes;
-- amounts are text like `1.250,00-` or `(75,50)`, or split into separate
+- amounts are text like `1.250,00-`, `(75,50) TL`, `₺-75,50` or `75,50 (B)`, or split into separate
   *Borç* and *Alacak* columns, or come with a `B/A` flag;
 - the `.xls` file is often an HTML page with a different extension, and the
   `.csv` is `;`-separated and encoded in Windows-1254;
@@ -70,6 +70,9 @@ ekstre statement.xlsx -t pos -t atm      # only card spending and cash withdrawa
 `python -m ekstre` works too. The exit code is 1 when the file cannot be read,
 with the reason on stderr.
 
+Two warnings go to stderr as well: rows left out because their date could not be
+read, and rows where the bank's own balance column does not agree with the amount.
+
 ## Library
 
 ```python
@@ -85,6 +88,9 @@ statement.total_out       # Decimal('-2312.4')
 statement.account_iban    # IBAN printed above the table, if any
 statement.summary()       # dict, money as strings
 [t.to_dict() for t in statement]   # JSON-ready rows
+
+statement.balance_breaks()   # transactions the balance column disagrees with, ideally []
+statement.skipped_rows       # rows with an amount but an unreadable date, ideally []
 ```
 
 Money is `Decimal`, never `float`. Amounts are negative for money going out.

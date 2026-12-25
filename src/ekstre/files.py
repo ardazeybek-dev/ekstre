@@ -22,6 +22,8 @@ Sheet = list[Row]
 
 def read_sheets(data: bytes) -> list[Sheet]:
     """Every sheet in the file as a list of rows, first sheet first."""
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):  # Excel's "Unicode Text"
+        data = data.decode("utf-16", errors="replace").encode("utf-8")
     head = data[:512].lstrip(b"\xef\xbb\xbf \t\r\n")
     if data.startswith(b"PK\x03\x04"):
         return _read_xlsx(data)
