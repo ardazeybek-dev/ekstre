@@ -165,3 +165,15 @@ def test_errors(data, message):
 def test_missing_file(tmp_path):
     with pytest.raises(StatementError, match="not found"):
         read(tmp_path / "yok.xlsx")
+
+
+@pytest.mark.parametrize("newline", ["\r", "\n", "\r\n"])
+def test_csv_with_any_line_ending(csv_cp1254, newline):
+    text = csv_cp1254.decode("cp1254").replace("\r\n", "\n")
+    expected = [t.to_dict() for t in read(csv_cp1254)]
+    assert [t.to_dict() for t in read(text.replace("\n", newline).encode("cp1254"))] == expected
+
+
+def test_a_file_the_csv_reader_rejects_is_a_statement_error():
+    with pytest.raises(StatementError, match="not a readable"):
+        read(b'Tarih;Tutar\n"' + b"x" * 200_000)

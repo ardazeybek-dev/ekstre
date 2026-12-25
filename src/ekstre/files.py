@@ -213,4 +213,9 @@ def _read_csv(text: str) -> Sheet:
     delimiter = ","
     if semicolons or tabs:
         delimiter = ";" if semicolons >= tabs else "\t"
-    return [list(row) for row in csv.reader(io.StringIO(text), delimiter=delimiter)]
+    # newline=None also accepts files whose lines end with a lone "\r".
+    source = io.StringIO(text, newline=None)
+    try:
+        return [list(row) for row in csv.reader(source, delimiter=delimiter)]
+    except csv.Error as error:
+        raise StatementError(f"This is not a readable CSV or Excel file: {error}") from error

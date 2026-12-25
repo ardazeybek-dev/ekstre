@@ -5,7 +5,7 @@ from .errors import StatementError
 from .parse import fold, parse_amount, parse_date
 from .statement import Statement, Transaction, read
 
-__version__ = "0.2.1"
+__version__ = "0.2.2"
 
 __all__ = [
     "TYPES",
